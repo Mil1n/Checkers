@@ -24,8 +24,20 @@ function getWorker() {
   return worker;
 }
 
+function drawCoordinates() {
+  for (const axis of document.querySelectorAll('.files, .ranks')) {
+    const labels = axis.classList.contains('files') ? 'abcdefgh' : '87654321';
+    for (const label of labels) {
+      const mark = document.createElement('span');
+      mark.textContent = label;
+      axis.append(mark);
+    }
+  }
+}
+
 function render() {
   boardEl.innerHTML = '';
+  boardEl.parentElement.classList.toggle('flipped', state.flipped);
   const rows = [...Array(SIZE).keys()];
   const cols = [...Array(SIZE).keys()];
   if (state.flipped) {
@@ -34,26 +46,44 @@ function render() {
   }
 
   const legalTargets = choices();
+  const targets = new Map(legalTargets.map(move => [squareName(...destination(move, legalTargets)), move]));
   const shown = preview || state.board;
   const last = preview ? previewMove : state.history.at(-1)?.move;
+  const counts = { [WHITE]: 0, [BLACK]: 0 };
   for (const row of rows) {
     for (const col of cols) {
+      const name = squareName(row, col);
+      const square = [row, col];
       const cell = document.createElement('button');
       cell.className = `cell ${isPlayable(row, col) ? 'dark' : 'light'}`;
       cell.dataset.row = row;
       cell.dataset.col = col;
 
-      const target = legalTargets.find((move) => sameSquare(destination(move), [row, col]));
-      if (target) cell.classList.add('target');
-      if (state.selected && sameSquare(state.selected, [row, col])) cell.classList.add('selected');
-
-      cell.setAttribute('aria-label', squareName(row,col));
-      if (last && [last.from,last.to].some(p => sameSquare(p,[row,col]))) cell.classList.add('last');
+      cell.setAttribute('aria-label', name);
+      const target = targets.get(name);
+      if (target) {
+        cell.classList.add('target');
+        if (target.captures.length) cell.classList.add('capture');
+        cell.setAttribute('aria-description', target.captures.length ? 'Взятие' : 'Возможный ход');
+      }
+      if (state.selected && sameSquare(state.selected, square)) cell.classList.add('selected');
+      if (route.some(p => sameSquare(p, square))) cell.classList.add('waypoint');
+      if (last && [last.from, last.to].some(p => sameSquare(p, square))) cell.classList.add('last');
       const piece = shown[row][col];
-      if (piece) cell.append(renderPiece(piece));
+      if (piece) {
+        counts[piece.color]++;
+        const color = piece.color === WHITE ? 'Белая' : 'Чёрная';
+        cell.setAttribute('aria-description', color + (piece.king ? ' дамка' : ' шашка'));
+        cell.append(renderPiece(piece));
+      }
       cell.addEventListener('click', () => handleCellClick(row, col));
       boardEl.append(cell);
     }
+  }
+
+  for (const [id, color, label] of [['whiteCount', WHITE, 'Белые'], ['blackCount', BLACK, 'Чёрные']]) {
+    $(id).textContent = counts[color];
+    $(id).setAttribute('aria-label', label + ' — ' + counts[color]);
   }
 
   const moves = legalMoves(state.board, state.turn);
@@ -67,7 +97,10 @@ function render() {
 function renderPiece(piece) {
   const element = document.createElement('span');
   element.className = `piece ${piece.color === WHITE ? 'white' : 'black'} ${piece.king ? 'king' : ''}`;
-  element.textContent = piece.king ? '♛' : '';
+  element.setAttribute('aria-hidden', 'true');
+  if (piece.king) {
+    element.innerHTML = '<svg class="crown" viewBox="0 0 48 40"><use href="#crown"/></svg>';
+  }
   return element;
 }
 
@@ -76,7 +109,8 @@ function handleCellClick(row, col) {
   if (state.editor) return cycleEditorPiece(row,col);
   if (state.turn !== (match?.side || WHITE) || (match && (!match.ready || match.result))) return;
   const square = [row,col];
-  const options = choices().filter(m => sameSquare(destination(m),square));
+  const available = choices();
+  const options = available.filter(m => sameSquare(destination(m, available), square));
   if (options.length > 1) {
     route.push(square);
     blunderGuardEl.textContent = 'Продолжите бой с ' + squareName(...square);
@@ -246,6 +280,7 @@ document.getElementById('savePosition').addEventListener('click', saveCurrentPos
 document.getElementById('replay').addEventListener('click', showReplay);
 document.getElementById('season').addEventListener('click', showSeasonChallenge);
 
+drawCoordinates();
 render();
 exportPdn();
 

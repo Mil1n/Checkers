@@ -5,13 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Checkers Grandmaster</title>
   <link rel="stylesheet" href="src/styles.css">
+  <link rel="stylesheet" href="src/board.css">
 </head>
 <body>
   <main class="app">
     <header>
       <div><small>РУССКИЕ ШАШКИ  /  8 × 8</small><h1>Grandmaster</h1></div>
       <div class="toolbar">
-        <button id="theme">◐ Тема</button><button id="sound">Звук выкл.</button>
+        <button id="theme" title="Сменить оформление доски">Изумруд</button><button id="sound">Звук выкл.</button>
         <button id="newBot">Новая партия</button><button id="copyRoom">Играть с другом</button>
       </div>
     </header>
@@ -21,9 +22,25 @@
       <button id="again">Реванш</button><p id="clock"></p>
     </div>
     <section class="game">
-      <div>
-        <div id="status" class="status" role="status"></div>
-        <div id="board" class="board" aria-label="Доска русских шашек"></div>
+      <div class="table">
+        <div class="board-info">
+          <div id="status" role="status"></div>
+          <div class="material" title="Шашек на доске">
+            <span id="whiteCount" role="img" class="white"></span>
+            <span id="blackCount" role="img" class="black"></span>
+          </div>
+        </div>
+        <div class="frame">
+          <i class="inlay" aria-hidden="true"></i>
+          <div class="files" aria-hidden="true"></div>
+          <i class="inlay" aria-hidden="true"></i>
+          <div class="ranks" aria-hidden="true"></div>
+          <div id="board" class="board" role="group" aria-label="Доска русских шашек"></div>
+          <div class="ranks" aria-hidden="true"></div>
+          <i class="inlay" aria-hidden="true"></i>
+          <div class="files" aria-hidden="true"></div>
+          <i class="inlay" aria-hidden="true"></i>
+        </div>
         <p id="blunderGuard" role="status">Выберите белую шашку, чтобы увидеть ходы.</p>
         <div class="toolbar">
           <button id="hint">Анализ позиции</button>
@@ -53,7 +70,7 @@
         <p id="progress"></p><p id="playerProfile"></p>
         <div class="toolbar"><button id="training">Спасти позицию</button></div>
         <details><summary>Импорт, фото и экспорт</summary>
-        <p>Обрежьте фото до краёв доски. Белые снизу, клетка a1 слева внизу. Проверьте дамки в редакторе.</p>
+        <p>Оставьте на фото только 8 × 8 клеток без рамки. Белые снизу, клетка a1 слева внизу. Проверьте дамки в редакторе.</p>
         <input id="photoInput" type="file" accept="image/*">
         <h3>PDN / позиция</h3>
         <textarea id="pdn" rows="5" placeholder="Здесь появится история ходов или FEN-позиция"></textarea>
@@ -75,6 +92,26 @@
       </aside>
     </section>
   </main>
+  <svg width="0" height="0" aria-hidden="true" style="position:absolute">
+    <defs>
+      <linearGradient id="brass" x2=".35" y2="1">
+        <stop stop-color="#ffed9c"/>
+        <stop offset=".38" stop-color="#fff5bf"/>
+        <stop offset=".64" stop-color="#e6a536"/>
+        <stop offset="1" stop-color="#ffdf78"/>
+      </linearGradient>
+      <symbol id="crown" viewBox="0 0 48 40">
+        <g fill="url(#brass)" stroke="#75410b" stroke-linejoin="round" stroke-width="1.5">
+          <path d="M9 29 4 10l11 8L24 4l9 14 11-8-5 19Z"/>
+          <rect x="9" y="31" width="30" height="5" rx="2"/>
+          <circle cx="4" cy="10" r="3"/>
+          <circle cx="24" cy="4" r="3"/>
+          <circle cx="44" cy="10" r="3"/>
+        </g>
+        <path fill="#834908" d="m24 14 3.5 5.5L24 25l-3.5-5.5Z"/>
+      </symbol>
+    </defs>
+  </svg>
   <script src="src/checkers.js"></script>
   <script src="src/studio.js"></script>
   <script src="src/app.js"></script>

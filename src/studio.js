@@ -15,8 +15,7 @@ function choices() {
     route.every((p,i) => m.route?.[i] && sameSquare(p,m.route[i])));
 }
 
-function destination(move) {
-  const options = choices();
+function destination(move, options) {
   return options.length > 1 && move.route ? move.route[route.length] : move.to;
 }
 
@@ -43,10 +42,18 @@ function animateMove(move) {
   const piece = boardEl.querySelector('[data-row="'+r+'"][data-col="'+c+'"] .piece');
   if (piece && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     const sign = state.flipped ? -1 : 1;
-    const size = piece.parentElement.offsetWidth * sign;
-    piece.style.zIndex = '1';
-    piece.animate([move.from,...(move.route || [move.to])].map(([y,x]) =>
-      ({transform:'translate('+(x-c)*size+'px,'+(y-r)*size+'px)'})),300);
+    const size = boardEl.getBoundingClientRect().width / SIZE * sign;
+    const path = [move.from, ...(move.route || [move.to])];
+    const translate = (row, col) => `translate(${(col-c)*size}px, ${(row-r)*size}px)`;
+    const frames = [];
+    for (const [i, [y, x]] of path.entries()) {
+      if (i && move.captures.length) {
+        const [prevY, prevX] = path[i-1];
+        frames.push({ transform: translate((y+prevY)/2, (x+prevX)/2) + ' scale(1.12)' });
+      }
+      frames.push({ transform: translate(y, x) });
+    }
+    piece.animate(frames, {duration:300, easing:'ease-in-out'});
   }
   if (audioContext?.state === 'running') {
     const tone = audioContext.createOscillator(), gain = audioContext.createGain();
@@ -184,7 +191,17 @@ function showReplay() {
 function setupStudio() {
   progress();
   $('practice').onclick = practice;
-  $('theme').onclick = () => document.body.classList.toggle('walnut');
+  function setTheme(walnut) {
+    document.body.classList.toggle('walnut', walnut);
+    $('theme').textContent = walnut ? 'Орех' : 'Изумруд';
+    $('theme').setAttribute('aria-label', 'Тема доски — ' + $('theme').textContent + '. Сменить тему');
+  }
+  setTheme(localStorage.getItem('board-theme') === 'walnut');
+  $('theme').onclick = () => {
+    const walnut = !document.body.classList.contains('walnut');
+    setTheme(walnut);
+    localStorage.setItem('board-theme', walnut ? 'walnut' : 'emerald');
+  };
   $('sound').onclick = async () => {
     if (!audioContext) audioContext = new AudioContext();
     else if (audioContext.state === 'running') await audioContext.suspend();
@@ -273,9 +290,11 @@ async function sendRoom(type,move) {
       ' · Белые '+time(data.clocks.w)+' ('+data.ratings[0]+') · Чёрные '+time(data.clocks.b)+' ('+data.ratings[1]+')'+
       (data.result ? ' · '+result[data.result]+' · Реванш '+data.votes+'/2' : '');
     if (changed) {
-      for (const next of data.moves.slice(state.history.length)) playMove(next,false);
+      const newMoves = data.moves.slice(state.history.length);
+      for (const next of newMoves) playMove(next,false);
       if (data.result) analysisEl.textContent = result[data.result]+'. Откройте «Кино партии».';
-      render();
+      // playMove already rendered the board. Replacing it would cancel the jump.
+      if (!newMoves.length) render();
     }
   } catch {
     const message = 'Комната недоступна. Проверьте соединение и запуск npm start.';

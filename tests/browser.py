@@ -19,6 +19,40 @@ with TemporaryDirectory() as tmp, sync_playwright() as pw:
     def move(p, a, b):
         for sq in [a, b]:
             p.click('[aria-label="' + sq + '"]')
+
+    def check_board(page):
+        page.set_viewport_size(dict(width=1366, height=768))
+        frame = page.locator('.frame').bounding_box()
+        assert frame['y'] + frame['height'] <= 768
+        page.click('[aria-label="c3"]')
+        assert page.locator('.target:not(.capture)').count() == 2
+        page.click('#flip')
+        assert page.locator('.cell').first.get_attribute('aria-label') == 'h1'
+        for axis, direction in [('.files', 'x'), ('.ranks', 'y')]:
+            labels = page.locator(axis).first.locator('span')
+            assert labels.count() == 8
+            assert labels.first.bounding_box()[direction] > labels.last.bounding_box()[direction]
+
+        page.click('#theme')
+        page.reload()
+        assert page.locator('#theme').inner_text() == 'Орех'
+        page.set_viewport_size(dict(width=320, height=700))
+        assert page.evaluate('document.body.scrollWidth') == 320
+        page.evaluate("loadPosition(fenToBoard('w:wMb6,bMc7,bMf6'))")
+        move(page, 'b6', 'd8')
+        assert page.locator('.waypoint').count() == 1
+        assert page.locator('.target.capture').count() == 2
+        page.click('[aria-label="g5"]')
+        assert page.locator('[aria-label="g5"] .king .crown use').is_visible()
+        assert page.locator('#blackCount').inner_text() == '0'
+        page.click('#replay')
+        page.locator('#frame').press('Home')
+        assert page.locator('#blackCount').inner_text() == '2'
+        assert page.locator('.king').count() == 0
+
+    board_page = tab(p.url)
+    check_board(board_page)
+    board_page.close()
     move(p, 'a3', 'b4')
     p.wait_for_function('state.history.length===2')
     p.click('#replay')
