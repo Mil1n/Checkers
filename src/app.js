@@ -33,10 +33,9 @@ function render() {
     cols.reverse();
   }
 
-  const legalTargets = state.selected
-    ? legalMoves(state.board, state.turn).filter((move) => sameSquare(move.from, state.selected))
-    : [];
-
+  const legalTargets = choices();
+  const shown = preview || state.board;
+  const last = preview ? previewMove : state.history.at(-1)?.move;
   for (const row of rows) {
     for (const col of cols) {
       const cell = document.createElement('button');
@@ -44,11 +43,13 @@ function render() {
       cell.dataset.row = row;
       cell.dataset.col = col;
 
-      const target = legalTargets.find((move) => sameSquare(move.to, [row, col]));
+      const target = legalTargets.find((move) => sameSquare(destination(move), [row, col]));
       if (target) cell.classList.add('target');
       if (state.selected && sameSquare(state.selected, [row, col])) cell.classList.add('selected');
 
-      const piece = state.board[row][col];
+      cell.setAttribute('aria-label', squareName(row,col));
+      if (last && [last.from,last.to].some(p => sameSquare(p,[row,col]))) cell.classList.add('last');
+      const piece = shown[row][col];
       if (piece) cell.append(renderPiece(piece));
       cell.addEventListener('click', () => handleCellClick(row, col));
       boardEl.append(cell);
@@ -56,9 +57,10 @@ function render() {
   }
 
   const moves = legalMoves(state.board, state.turn);
-  statusEl.textContent = moves.length
-    ? `Ход: ${state.turn === WHITE ? 'белые (вы)' : 'черные (бот)'}. ${state.editor ? 'Режим редактора включён.' : 'Обязательные и максимальные взятия учитываются.'}`
-    : `Партия завершена: ${state.turn === WHITE ? 'у белых' : 'у черных'} нет ходов.`;
+  statusEl.textContent = preview ? 'Просмотр партии' : state.editor ? 'Редактор · нажмите на клетку для замены фигуры' :
+    match?.result ? $('clock').textContent :
+    moves.length ? 'Ход ' + (state.turn === WHITE ? 'белых' : 'чёрных') + (moves[0].captures.length ? ' · взятие обязательно' : '') :
+    'Победа ' + (state.turn === WHITE ? 'чёрных' : 'белых');
   playerProfileEl.textContent = classifyPlayer(state.history);
 }
 
@@ -70,33 +72,34 @@ function renderPiece(piece) {
 }
 
 function handleCellClick(row, col) {
-  if (state.editor) {
-    cycleEditorPiece(row, col);
-    return;
-  }
-  if (state.turn !== WHITE) return;
-
-  const piece = state.board[row][col];
-  if (piece?.color === WHITE) {
-    state.selected = [row, col];
-    updateBlunderGuard();
-    render();
-    return;
-  }
-
-  if (!state.selected) return;
-  const move = legalMoves(state.board, WHITE).find((candidate) => sameSquare(candidate.from, state.selected) && sameSquare(candidate.to, [row, col]));
-  if (move) {
-    const warning = dangerReport(state.board, WHITE, move);
-    const confirmsPending = pendingMove && sameSquare(pendingMove.from, move.from) && sameSquare(pendingMove.to, move.to);
-    if (warning && !confirmsPending) {
+  if (preview || !isPlayable(row,col)) return;
+  if (state.editor) return cycleEditorPiece(row,col);
+  if (state.turn !== (match?.side || WHITE) || (match && (!match.ready || match.result))) return;
+  const square = [row,col];
+  const options = choices().filter(m => sameSquare(destination(m),square));
+  if (options.length > 1) {
+    route.push(square);
+    blunderGuardEl.textContent = 'Продолжите бой с ' + squareName(...square);
+  } else if (options.length) {
+    const move = options[0];
+    const warning = match || exercise ? null : dangerReport(state.board,WHITE,move);
+    if (warning && (!pendingMove || notation(pendingMove) !== notation(move))) {
       pendingMove = move;
-      blunderGuardEl.textContent = `${warning} Нажмите этот ход ещё раз, чтобы подтвердить.`;
-    } else {
-      playMove(move, true);
+      blunderGuardEl.textContent = warning + ' Повторите нажатие для подтверждения.';
+      return;
+    }
+    clearSelection();
+    if (match) sendRoom('move',notation(move));
+    else if (exercise) solve(move);
+    else playMove(move,true);
+    return;
+  } else {
+    clearSelection();
+    if (state.board[row][col]?.color === state.turn) {
+      state.selected = square;
+      blunderGuardEl.textContent = choices().length ? 'Выберите подсвеченное поле.' : 'У этой шашки нет хода.';
     }
   }
-  state.selected = null;
   render();
 }
 
@@ -112,55 +115,46 @@ function cycleEditorPiece(row, col) {
 }
 
 function playMove(move, botAfter) {
-  pendingMove = null;
-  state.history.push({ board: cloneBoard(state.board), turn: state.turn, move, color: state.turn });
-  state.board = applyMove(state.board, move);
+  clearSelection();
+  const entry = {board:state.board, turn:state.turn, move, color:state.turn};
+  state.history.push(entry);
+  state.board = applyMove(state.board,move);
   state.turn = opponent(state.turn);
-  explainMove(move);
+  if (!match && entry.color === WHITE) record(entry);
+  if (!match) explainMove(entry);
+  exportPdn();
   render();
-  if (botAfter && state.turn === BLACK) setTimeout(botMove, 220);
+  animateMove(move);
+  if (botAfter && state.turn === BLACK) botTimer = setTimeout(botMove,350);
 }
 
 function botMove() {
-  const workerInstance = getWorker();
-  if (!workerInstance) {
-    const best = bestMoves(state.board, BLACK, 5)[0];
-    if (best) playMove(best, false);
+  const agent = getWorker();
+  const depth = Number($('depth').value);
+  const style = $('style').value;
+  if (!agent) {
+    const best = bestMoves(state.board,BLACK,depth,style,3,3000)[0];
+    if (best) playMove(best,false);
     return;
   }
-  workerInstance.onmessage = (event) => {
-    const [best] = event.data.moves;
-    if (best) playMove(best, false);
+  agent.onmessage = ({data}) => {
+    if (worker === agent && data.moves.length) playMove(data.moves[0],false);
   };
-  workerInstance.postMessage({ board: state.board, color: BLACK, depth: 5 });
+  agent.postMessage({ board:state.board, color:BLACK, depth, style });
 }
 
-function explainMove(lastMove) {
-  const candidates = bestMoves(state.board, state.turn, 4);
-  const evalForWhite = evaluate(state.board, WHITE);
-  analysisEl.innerHTML = `
-    <p>📍 <b>Оценка позиции:</b> ${formatScore(evalForWhite)} для белых</p>
-    <p>🏆 <b>Последний ход:</b> ${notation(lastMove)}</p>
-    <p>📖 <b>Почему:</b> ${lastMove.captures.length ? 'ход выигрывает материал и сохраняет инициативу' : 'ход улучшает темп, центр и безопасность фигур'}.</p>
-    <p>⚠️ <b>Ответ соперника:</b> ${candidates[0] ? `главная угроза — ${notation(candidates[0])}` : 'легальных ответов нет'}.</p>
-    <p>🎯 <b>План:</b> ограничить контригру, провести активную шашку в дамки и упрощать только при выгодной оценке.</p>
-    <ol>${candidates.map((move) => `<li>${notation(move)} — ${formatScore(move.score)}</li>`).join('') || '<li>Нет легальных ходов</li>'}</ol>
-  `;
-  exportPdn();
-}
-
-function updateBlunderGuard() {
-  if (!state.selected) return;
-  const [candidate] = legalMoves(state.board, WHITE).filter((move) => sameSquare(move.from, state.selected));
-  blunderGuardEl.textContent = candidate ? dangerReport(state.board, WHITE, candidate) || 'Выбранная шашка не даёт очевидного тактического зевка.' : 'У выбранной шашки нет легальных ходов.';
+function explainMove(entry) {
+  const review = assess(entry);
+  analysisEl.textContent = describe(entry,review);
 }
 
 function showHint() {
-  const candidates = bestMoves(state.board, state.turn, 5);
+  if (preview) closeFilm();
+  const candidates = bestMoves(state.board, state.turn, 4);
   analysisEl.innerHTML = `
     <p>📍 <b>Оценка:</b> ${formatScore(evaluate(state.board, WHITE))} для белых</p>
     <p>🏆 <b>Лучший ход:</b> ${candidates[0] ? notation(candidates[0]) : 'нет ходов'}</p>
-    <p>📖 <b>Почему:</b> поиск учитывает материал, дамок, продвижение, центр, максимальное взятие и контрудары.</p>
+    <p>📖 <b>Почему:</b> поиск учитывает материал, дамок, продвижение, центр, обязательные взятия и контрудары.</p>
     <p>♟ <b>Топ-3:</b></p>
     <ol>${candidates.map((move) => `<li>${notation(move)} — ${formatScore(move.score)}</li>`).join('') || '<li>Нет кандидатов</li>'}</ol>
   `;
@@ -174,25 +168,18 @@ function exportPdn() {
 function importFen() {
   const fenLine = pdnEl.value.split('\n').find((line) => line.trim().startsWith('FEN')) || pdnEl.value;
   const fen = fenLine.replace(/^FEN\s*/i, '').trim();
-  const imported = fenToBoard(fen);
-  state.board = imported.board;
-  state.turn = imported.turn;
-  state.selected = null;
-  state.history = [];
-  analysisEl.textContent = 'Позиция импортирована. Нажмите «Анализ позиции», чтобы получить план.';
-  render();
+  if (!/^[wb]:(?:[wb][KM][a-h][1-8](?:,[wb][KM][a-h][1-8])*)?$/.test(fen)) {
+    analysisEl.textContent = 'Проверьте формат позиции.';
+    return;
+  }
+  loadPosition(fenToBoard(fen));
 }
 
 function startTraining() {
   const position = trainingPosition();
-  state.board = position.board;
-  state.turn = position.turn;
-  state.selected = null;
-  state.history = [];
+  loadPosition(position);
   analysisEl.textContent = position.goal;
-  render();
 }
-
 
 function showCoachReport() {
   const report = coachReport(state.history, state.board, WHITE);
@@ -215,11 +202,6 @@ function saveCurrentPosition() {
   featureOutputEl.innerHTML = `<b>🧪 Лаборатория позиций</b><p>Позиция сохранена. В лаборатории хранится ${Math.min(saved.length, 12)} последних позиций.</p>`;
 }
 
-function showReplay() {
-  const frames = replayFrames(state.history);
-  featureOutputEl.innerHTML = `<b>🎥 Кино партии</b>${frames.length ? `<ol>${frames.map((frame) => `<li>${frame.notation} — ${frame.caption}</li>`).join('')}</ol>` : '<p>Сначала сделайте несколько ходов.</p>'}`;
-}
-
 function showSeasonChallenge() {
   const challenges = [
     'Не сделай ни одного зевка 10 ходов подряд.',
@@ -240,44 +222,23 @@ function formatScore(score) {
 }
 
 document.getElementById('hint').addEventListener('click', showHint);
-document.getElementById('undo').addEventListener('click', () => {
-  const previous = state.history.pop();
-  if (!previous) return;
-  state.board = previous.board;
-  state.turn = previous.turn;
-  render();
-  exportPdn();
-});
+$('undo').onclick = () => {
+  const i = state.history.findLastIndex(e => e.color === WHITE);
+  if (i >= 0) loadPosition(state.history[i],state.history.slice(0,i));
+};
 document.getElementById('flip').addEventListener('click', () => {
   state.flipped = !state.flipped;
   render();
 });
-document.getElementById('editor').addEventListener('click', () => {
-  state.editor = !state.editor;
-  analysisEl.textContent = state.editor ? 'Редактор включён: кликайте по клеткам, чтобы менять фигуры.' : 'Редактор выключен.';
-  render();
-});
-document.getElementById('newBot').addEventListener('click', () => {
-  state.board = initialBoard();
-  state.turn = WHITE;
-  state.history = [];
-  state.selected = null;
-  analysisEl.textContent = 'Новая партия против бота готова.';
-  render();
-  exportPdn();
-});
-document.getElementById('training').addEventListener('click', startTraining);
-document.getElementById('copyRoom').addEventListener('click', () => {
-  state.roomId = Math.random().toString(36).slice(2, 8).toUpperCase();
-  const url = `${location.href.split('#')[0]}#room-${state.roomId}`;
-  document.getElementById('room').textContent = `Комната ${state.roomId}: ${url}`;
-  navigator.clipboard?.writeText(url);
-});
+$('editor').onclick = () => loadPosition(state,[],!state.editor);
+$('newBot').onclick = () => {
+  if (match || location.hash.startsWith('#room-')) return location.assign(location.pathname + '?solo=' + Date.now());
+  loadPosition({board:initialBoard(),turn:WHITE});
+};
+$('training').onclick = startTraining;
 document.getElementById('exportPdn').addEventListener('click', exportPdn);
 document.getElementById('importFen').addEventListener('click', importFen);
-document.getElementById('photoInput').addEventListener('change', () => {
-  analysisEl.textContent = 'Фото принято. Следующий этап — подключить CV-распознавание клеток и проверку неоднозначных фигур.';
-});
+$('photoInput').onchange = readPhoto;
 document.getElementById('coachReport').addEventListener('click', showCoachReport);
 document.getElementById('openingBook').addEventListener('click', showOpeningBook);
 document.getElementById('makePuzzle').addEventListener('click', showGeneratedPuzzle);
@@ -287,3 +248,5 @@ document.getElementById('season').addEventListener('click', showSeasonChallenge)
 
 render();
 exportPdn();
+
+setupStudio();

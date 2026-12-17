@@ -39,7 +39,7 @@ maxCaptureBoard[4][1] = { color: BLACK, king: false };
 maxCaptureBoard[2][3] = { color: BLACK, king: false };
 maxCaptureBoard[4][5] = { color: WHITE, king: false };
 maxCaptureBoard[3][6] = { color: BLACK, king: false };
-assert(legalMoves(maxCaptureBoard, WHITE).every((move) => move.captures.length === 2), 'maximum capture is enforced');
+assert.deepStrictEqual(legalMoves(maxCaptureBoard, WHITE).map(m => m.captures.length).sort(), [1,2]);
 
 const fen = boardToFen(board, WHITE);
 const imported = fenToBoard(fen);
@@ -55,4 +55,16 @@ assert(openingHint(history).length > 0, 'opening hint returns text');
 assert(generatePuzzle(afterQuietMove, BLACK).answer, 'puzzle generator returns an answer');
 assert.strictEqual(replayFrames(history)[0].notation, notation(quietMove), 'replay frames include move notation');
 
+
+const promotion = fenToBoard('w:wMb6,bMc7,bMf6').board;
+const chain = legalMoves(promotion, WHITE);
+assert.deepStrictEqual(chain.map(notation), ['b6xd8xg5','b6xd8xh4']);
+assert(applyMove(promotion, chain[0])[3][6].king);
+const blocked = fenToBoard('w:wKd4,bMc3,bMe5').board;
+assert(legalMoves(blocked, WHITE).every(m => m.captures.length === 1));
+assert.strictEqual(bestMoves(captureBoard, WHITE, 2)[0].score,1000);
+for (const style of ['attack','safe','center','trap']) {
+  const [move] = bestMoves(board, WHITE, 2, style);
+  assert(legalMoves(board, WHITE).some(m => notation(m) === notation(move)));
+}
 console.log('checkers engine tests passed');

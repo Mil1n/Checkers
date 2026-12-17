@@ -1,0 +1,23 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const {randomUUID} = require('node:crypto');
+const {action} = require('../server');
+test('room validates players, moves, clocks, rating and rematch', t => {
+  t.mock.timers.enable({apis:['Date']});
+  const token = randomUUID();
+  const {id} = action({type:'create',token});
+  const a = {token,id,game:1,ply:0,type:'move',move:'a3-b4'};
+  const b = {...a,token:randomUUID()};
+  assert.equal(action({...b,type:'join'}).side,'b');
+  assert.throws(()=>action({...b,type:'join',token:randomUUID()}));
+  assert.throws(()=>action(b));
+  assert.throws(()=>action({...a,move:'a3-a8'}));
+  assert.equal(action(a).moves.length,1);
+  t.mock.timers.tick(300001);
+  assert.equal(action({...b,type:'poll'}).result,'w');
+  assert.deepEqual(action({...a,type:'again'}).ratings,[1216,1184]);
+  const next = action({...b,type:'again'});
+  assert.equal(next.side,'w');
+  assert.equal(next.moves.length,0);
+  assert.throws(()=>action(b));
+});

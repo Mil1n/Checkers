@@ -76,7 +76,7 @@ function simpleMoves(board, row, col) {
   return moves;
 }
 
-function capturesFrom(board, row, col, path = [], captured = new Set(), origin = [row, col]) {
+function capturesFrom(board, row, col, path = [], captured = new Set(), origin = [row, col], route = []) {
   const piece = board[row][col];
   if (!piece) return [];
 
@@ -100,16 +100,17 @@ function capturesFrom(board, row, col, path = [], captured = new Set(), origin =
     while (inside(landingRow, landingCol) && !board[landingRow][landingCol]) {
       const nextBoard = cloneBoard(board);
       nextBoard[row][col] = null;
-      nextBoard[victimRow][victimCol] = null;
-      nextBoard[landingRow][landingCol] = { ...piece };
+      // Captured pieces block the diagonal until the entire turn ends.
+      const landings = [...route, [landingRow, landingCol]];
+      nextBoard[landingRow][landingCol] = { ...piece, king: piece.king || landingRow === (piece.color === WHITE ? 0 : 7) };
 
       const nextPath = [...path, [victimRow, victimCol]];
       const nextCaptured = new Set([...captured, victimKey]);
-      const continuations = capturesFrom(nextBoard, landingRow, landingCol, nextPath, nextCaptured, origin);
+      const continuations = capturesFrom(nextBoard, landingRow, landingCol, nextPath, nextCaptured, origin, landings);
       if (continuations.length) {
         moves.push(...continuations);
       } else {
-        moves.push({ from: origin, to: [landingRow, landingCol], captures: nextPath });
+        moves.push({ from: origin, to: [landingRow, landingCol], captures: nextPath, route: landings });
       }
 
       if (!piece.king) break;
@@ -131,9 +132,7 @@ function legalMoves(board, color) {
     }
   }
 
-  if (!captures.length) return quietMoves;
-  const maxCaptures = Math.max(...captures.map((move) => move.captures.length));
-  return captures.filter((move) => move.captures.length === maxCaptures);
+  return captures.length ? captures : quietMoves;
 }
 
 function applyMove(board, move) {
@@ -141,7 +140,7 @@ function applyMove(board, move) {
   const piece = nextBoard[move.from[0]][move.from[1]];
   nextBoard[move.from[0]][move.from[1]] = null;
   for (const [row, col] of move.captures) nextBoard[row][col] = null;
-  if ((piece.color === WHITE && move.to[0] === 0) || (piece.color === BLACK && move.to[0] === 7)) {
+  if (move.route?.some(([r]) => r === (piece.color === WHITE ? 0 : 7)) || (piece.color === WHITE && move.to[0] === 0) || (piece.color === BLACK && move.to[0] === 7)) {
     piece.king = true;
   }
   nextBoard[move.to[0]][move.to[1]] = piece;
@@ -163,37 +162,67 @@ function evaluate(board, color) {
   return Number(score.toFixed(2));
 }
 
-function bestMoves(board, color, depth = 4) {
-  function search(position, side, currentDepth, alpha = -Infinity, beta = Infinity) {
+function bestMoves(board, color, depth = 4, style = '', limit = 3, budgetMs = Infinity) {
+  const table = new Map();
+  const deadline = Date.now() + budgetMs;
+  const timeout = Symbol('timeout');
+  let nodes = 0;
+  function search(position, side, remaining, alpha, beta) {
+    if (++nodes % 256 === 0 && Date.now() >= deadline && ranked[0]?.score !== undefined) throw timeout;
+    const key = boardToFen(position, side);
+    const cached = table.get(key);
+    if (cached?.depth === remaining && cached.exact) return cached.value;
     const moves = legalMoves(position, side);
-    if (!currentDepth || !moves.length) return evaluate(position, color);
+    if (!moves.length) return side === color ? -1000 : 1000;
+    if (!remaining) return evaluate(position, color);
 
-    if (side === color) {
-      let value = -Infinity;
-      for (const move of moves) {
-        value = Math.max(value, search(applyMove(position, move), opponent(side), currentDepth - 1, alpha, beta));
-        alpha = Math.max(alpha, value);
-        if (beta <= alpha) break;
-      }
-      return value;
-    }
-
-    let value = Infinity;
+    if (cached) moves.sort((a,b) => Number(notation(b) === cached.best) - Number(notation(a) === cached.best));
+    const maximizing = side === color;
+    const low = alpha, high = beta;
+    let value = maximizing ? -Infinity : Infinity;
+    let best;
     for (const move of moves) {
-      value = Math.min(value, search(applyMove(position, move), opponent(side), currentDepth - 1, alpha, beta));
-      beta = Math.min(beta, value);
+      const score = search(applyMove(position, move), opponent(side), remaining - 1, alpha, beta);
+      if (maximizing ? score > value : score < value) {
+        value = score;
+        best = notation(move);
+      }
+      if (maximizing) alpha = Math.max(alpha, value);
+      else beta = Math.min(beta, value);
       if (beta <= alpha) break;
     }
+    table.set(key, { depth: remaining, value, best, exact: value > low && value < high });
     return value;
   }
 
-  return legalMoves(board, color)
-    .map((move) => ({ ...move, score: search(applyMove(board, move), opponent(color), depth - 1) }))
-    .sort((left, right) => right.score - left.score || right.captures.length - left.captures.length)
-    .slice(0, 3);
+  let ranked = legalMoves(board, color);
+  try {
+    for (let d = 1; d <= depth; d++) {
+      ranked = ranked.map(move => {
+        const next = applyMove(board, move);
+        let score = search(next, opponent(color), d - 1, -Infinity, Infinity);
+        if (style && Math.abs(score) < 1000) {
+          const replies = legalMoves(next, opponent(color));
+          const [r,c] = move.to;
+          if (style === 'attack') score += 0.15 * (color === WHITE ? 7-r : r);
+          if (style === 'center') score -= 0.1 * (Math.abs(r-3.5) + Math.abs(c-3.5));
+          if (style === 'safe') score -= 0.4 * Math.max(0, ...replies.map(m => m.captures.length));
+          if (style === 'trap') score += 0.3 * replies.filter(m =>
+            legalMoves(applyMove(next,m),color).some(x => x.captures.length > m.captures.length)
+          ).length / replies.length;
+        }
+        return {...move, score: +score.toFixed(2)};
+      }).sort((a,b) => b.score - a.score);
+    }
+  } catch (error) {
+    // Keep only fully evaluated iterations.
+    if (error !== timeout) throw error;
+  }
+  return ranked.slice(0,limit);
 }
 
 function notation(move) {
+  if (move.route) return [move.from, ...move.route].map(square => squareName(...square)).join('x');
   return `${squareName(...move.from)}${move.captures.length ? 'x' : '-'}${squareName(...move.to)}`;
 }
 

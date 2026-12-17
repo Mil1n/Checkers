@@ -8,43 +8,23 @@
 </head>
 <body>
   <main class="app">
-    <section class="hero">
-      <div>
-        <p class="eyebrow">Русские шашки онлайн + бот</p>
-        <h1>Шашки, которые объясняют победу, а не просто ходят</h1>
-        <p>Обычные сервисы дают комнату, бота и подсказку. Мы делаем тренерский слой: оценка, анти-зевок, профиль игрока, редактор позиций, PDN и режим спасения проигранных партий.</p>
-        <div class="actions">
-          <button id="newBot">Играть с ботом</button>
-          <button id="training">Спасти позицию</button>
-          <button id="copyRoom">Создать онлайн-комнату</button>
-        </div>
+    <header>
+      <div><small>РУССКИЕ ШАШКИ  /  8 × 8</small><h1>Grandmaster</h1></div>
+      <div class="toolbar">
+        <button id="theme">◐ Тема</button><button id="sound">Звук выкл.</button>
+        <button id="newBot">Новая партия</button><button id="copyRoom">Играть с другом</button>
       </div>
-      <aside class="research">
-        <h2>Что есть у других</h2>
-        <ul>
-          <li>Онлайн/AI без регистрации</li>
-          <li>Уровни сложности, подсказки, undo</li>
-          <li>Турниры, рейтинги, задачи</li>
-          <li>Редактор доски и анализ партии</li>
-        </ul>
-        <h2>Наше отличие</h2>
-        <p>Не просто «сделай ход», а «пойми, почему это выигрывает».</p>
-      </aside>
-    </section>
-
-    <section class="ideas">
-      <h2>Вау-фичи MVP</h2>
-      <div class="idea-grid">
-        <article><b>🛡️ Анти-зевок</b><span id="blunderGuard">Выберите ход — мы проверим контрудар.</span></article>
-        <article><b>📸 Фото доски</b><span><input id="photoInput" type="file" accept="image/*"> Пока это заготовка распознавания.</span></article>
-        <article><b>🧠 Профиль игрока</b><span id="playerProfile">Профиль появится после нескольких ходов.</span></article>
-        <article><b>🔥 Спасти позицию</b><span>Тренировка ничейных ресурсов и неприятной защиты.</span></article>
-      </div>
-    </section>
-
+    </header>
+    <div id="online" hidden>
+      <input id="room" readonly aria-label="Ссылка на комнату">
+      <button id="share">Скопировать</button><button id="resign">Сдаться</button>
+      <button id="again">Реванш</button><p id="clock"></p>
+    </div>
     <section class="game">
       <div>
+        <div id="status" class="status" role="status"></div>
         <div id="board" class="board" aria-label="Доска русских шашек"></div>
+        <p id="blunderGuard" role="status">Выберите белую шашку, чтобы увидеть ходы.</p>
         <div class="toolbar">
           <button id="hint">Анализ позиции</button>
           <button id="undo">Отменить</button>
@@ -53,31 +33,50 @@
         </div>
       </div>
       <aside class="panel">
-        <h2>🏆 Гроссмейстерский анализ</h2>
-        <div id="status" class="status"></div>
-        <div id="analysis" class="analysis"></div>
+        <div id="settings">
+          <small>СОПЕРНИК</small>
+          <div class="toolbar">
+            <select id="depth" aria-label="Сложность"><option value="2">Новичок</option><option value="4" selected>Клубный</option><option value="6">Мастер</option></select>
+            <select id="style" aria-label="Стиль"><option value="">Универсал</option><option value="attack">Атакующий</option><option value="center">Позиционный</option><option value="safe">Осторожный</option><option value="trap">Ловушки</option></select>
+          </div>
+        </div>
+        <h2>Разбор партии</h2>
+        <div id="analysis" class="analysis">Сделайте ход или запросите анализ позиции.</div>
+        <div class="toolbar"><button id="replay">▶ Кино партии</button><button id="practice">Мои ошибки</button></div>
+        <div id="film" hidden>
+          <canvas width="600" height="100" id="chart"></canvas>
+          <input type="range" id="frame" min="0" aria-label="Номер хода">
+          <p id="caption"></p>
+          <button id="play">Пуск · пауза</button><button id="line">Почему?</button><button id="better">Лучший ход</button><button id="live">К игре</button>
+        </div>
+        <h3>Мой прогресс</h3>
+        <p id="progress"></p><p id="playerProfile"></p>
+        <div class="toolbar"><button id="training">Спасти позицию</button></div>
+        <details><summary>Импорт, фото и экспорт</summary>
+        <p>Обрежьте фото до краёв доски. Белые снизу, клетка a1 слева внизу. Проверьте дамки в редакторе.</p>
+        <input id="photoInput" type="file" accept="image/*">
         <h3>PDN / позиция</h3>
         <textarea id="pdn" rows="5" placeholder="Здесь появится история ходов или FEN-позиция"></textarea>
         <div class="toolbar compact">
           <button id="exportPdn">Экспорт</button>
           <button id="importFen">Импорт FEN</button>
         </div>
-        <h3>Онлайн-комната</h3>
-        <p id="room">Создайте ссылку для друга. В MVP это локальный UX-прототип, следующий шаг — WebSocket/WebRTC.</p>
-        <h3>🚀 Тренерские фичи</h3>
+        </details>
+        <details><summary>Инструменты тренера</summary>
         <div class="feature-buttons">
           <button id="coachReport">Отчёт</button>
           <button id="openingBook">Дебют</button>
           <button id="makePuzzle">Задача</button>
           <button id="savePosition">Сохранить позицию</button>
-          <button id="replay">Кино партии</button>
+
           <button id="season">Челлендж</button>
         </div>
-        <div id="featureOutput" class="feature-output">Выберите тренерскую фичу.</div>
+        <div id="featureOutput" class="feature-output">Выберите инструмент.</div></details>
       </aside>
     </section>
   </main>
   <script src="src/checkers.js"></script>
+  <script src="src/studio.js"></script>
   <script src="src/app.js"></script>
 </body>
 </html>
