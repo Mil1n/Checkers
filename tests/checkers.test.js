@@ -68,3 +68,9 @@ for (const style of ['attack','safe','center','trap']) {
   assert(legalMoves(board, WHITE).some(m => notation(m) === notation(move)));
 }
 console.log('checkers engine tests passed');
+
+const { readPositionLibrary }=require('../src/checkers');
+const entry={createdAt:'2026-01-01T00:00:00Z',fen:boardToFen(initialBoard())};
+assert.deepStrictEqual(readPositionLibrary(JSON.stringify([entry])),[entry]);
+assert.deepStrictEqual(readPositionLibrary('malformed'),[]);
+assert.deepStrictEqual(readPositionLibrary(JSON.stringify([{...entry,fen:'w:wMa8'},{...entry,fen:'w:wMb8,bMb8'}])),[]);
