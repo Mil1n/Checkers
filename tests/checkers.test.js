@@ -74,3 +74,7 @@ const entry={createdAt:'2026-01-01T00:00:00Z',fen:boardToFen(initialBoard())};
 assert.deepStrictEqual(readPositionLibrary(JSON.stringify([entry])),[entry]);
 assert.deepStrictEqual(readPositionLibrary('malformed'),[]);
 assert.deepStrictEqual(readPositionLibrary(JSON.stringify([{...entry,fen:'w:wMa8'},{...entry,fen:'w:wMb8,bMb8'}])),[]);
+
+const {academyLessons,academyAccept}=require('../src/checkers');
+for(const lesson of academyLessons){const {board,turn}=fenToBoard(lesson.fen);assert(legalMoves(board,turn).some(m=>academyAccept(lesson,m)));}
+assert(legalMoves(fenToBoard(academyLessons[1].fen).board,WHITE).some(m=>!academyAccept(academyLessons[1],m)));
