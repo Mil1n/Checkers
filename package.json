@@ -1,1 +1,9 @@
-{"scripts":{"test":"node tests/checkers.test.js && node --test tests/rooms.test.js","start":"node server.js"}}
+{
+  "name": "grandmaster-academy",
+  "version": "3.0.0",
+  "private": true,
+  "scripts": {
+    "test": "node tests/checkers.test.js && node --test tests/rooms.test.js tests/academy-*.test.js",
+    "start": "node server.js"
+  }
+}

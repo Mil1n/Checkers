@@ -3,7 +3,7 @@ from tempfile import TemporaryDirectory
 from shutil import which
 from os import getenv
 with TemporaryDirectory() as tmp, sync_playwright() as pw:
-    b = pw.chromium.launch(executable_path=which('chromium'))
+    b = pw.chromium.launch(executable_path=getenv('CHROMIUM_PATH') or which('chromium'))
     errors = []
 
     def tab(url, width=1240):
