@@ -88,8 +88,8 @@ const server = http.createServer(async (req,res) => {
       return res.end(JSON.stringify(action(JSON.parse(body))));
     }
     const path = req.url === '/' ? '/index.html' : req.url;
-    if (!/^\/(index\.html|src\/[a-z.]+\.(js|css))$/.test(path)) throw Error();
-    res.setHeader('Content-Type',({'js':'text/javascript','css':'text/css','html':'text/html'})[path.split('.').pop()]+'; charset=utf-8');
+    if (!/^\/(index\.html|icon\.svg|src\/[a-z.]+\.(js|css))$/.test(path)) throw Error();
+    res.setHeader('Content-Type',({'js':'text/javascript','css':'text/css','html':'text/html','svg':'image/svg+xml'})[path.split('.').pop()]+'; charset=utf-8');
     res.end(await fs.readFile(__dirname+path));
   } catch {
     res.writeHead(400).end();
